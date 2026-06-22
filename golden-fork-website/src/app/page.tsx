@@ -1,12 +1,13 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import Image from 'next/image'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { useToast } from '@/hooks/use-toast'
 import { 
   Menu, 
   X, 
@@ -24,8 +25,18 @@ import {
   Twitter
 } from 'lucide-react'
 
+interface MenuItem {
+  id?: number
+  name: string
+  description: string
+  price: number
+  popular?: boolean
+  special?: boolean
+  vegetarian?: boolean
+}
+
 // Menu Data based on the uploaded image
-const menuData = {
+const menuData: Record<string, MenuItem[]> = {
   arabicCorner: [
     { id: 95, name: "BBQ Platter (Full)", description: "4 to 5 persons serving", price: 4299, popular: true },
     { id: 96, name: "BBQ Platter (Half)", description: "2 to 3 persons serving", price: 2199, popular: true },
@@ -160,10 +171,32 @@ const features = [
   }
 ]
 
+interface ReservationForm {
+  name: string
+  phone: string
+  date: string
+  time: string
+  guests: string
+  specialRequests: string
+}
+
+const initialFormState: ReservationForm = {
+  name: '',
+  phone: '',
+  date: '',
+  time: '',
+  guests: '',
+  specialRequests: '',
+}
+
 export default function Home() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [activeCategory, setActiveCategory] = useState('arabic')
   const [selectedCategory, setSelectedCategory] = useState(categories[0])
+  const [formData, setFormData] = useState<ReservationForm>(initialFormState)
+  const [formErrors, setFormErrors] = useState<Partial<Record<keyof ReservationForm, string>>>({})
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const { toast } = useToast()
 
   const scrollToSection = (sectionId: string) => {
     const element = document.getElementById(sectionId)
@@ -171,6 +204,95 @@ export default function Home() {
       element.scrollIntoView({ behavior: 'smooth' })
     }
     setIsMenuOpen(false)
+  }
+
+  const validateForm = (): boolean => {
+    const errors: Partial<Record<keyof ReservationForm, string>> = {}
+
+    if (!formData.name.trim()) {
+      errors.name = 'Name is required'
+    }
+    if (!formData.phone.trim()) {
+      errors.phone = 'Phone number is required'
+    } else if (!/^\+?[\d\s-]{7,15}$/.test(formData.phone.trim())) {
+      errors.phone = 'Please enter a valid phone number'
+    }
+    if (!formData.date) {
+      errors.date = 'Date is required'
+    } else {
+      const selected = new Date(formData.date)
+      const today = new Date()
+      today.setHours(0, 0, 0, 0)
+      if (selected < today) {
+        errors.date = 'Date cannot be in the past'
+      }
+    }
+    if (!formData.time) {
+      errors.time = 'Time is required'
+    }
+    if (!formData.guests) {
+      errors.guests = 'Number of guests is required'
+    } else if (Number(formData.guests) < 1) {
+      errors.guests = 'Must have at least 1 guest'
+    }
+
+    setFormErrors(errors)
+    return Object.keys(errors).length === 0
+  }
+
+  const handleReservationSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+
+    if (!validateForm()) {
+      toast({
+        title: 'Validation Error',
+        description: 'Please fix the highlighted fields before submitting.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setIsSubmitting(true)
+
+    try {
+      const response = await fetch('/api/reservations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: formData.name.trim(),
+          phone: formData.phone.trim(),
+          date: formData.date,
+          time: formData.time,
+          guests: Number(formData.guests),
+          specialRequests: formData.specialRequests.trim(),
+        }),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null)
+        throw new Error(
+          errorData?.error ?? `Reservation failed (status ${response.status})`
+        )
+      }
+
+      toast({
+        title: 'Reservation Confirmed!',
+        description: 'We look forward to welcoming you. You will receive a confirmation shortly.',
+      })
+
+      setFormData(initialFormState)
+      setFormErrors({})
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'An unexpected error occurred'
+      toast({
+        title: 'Reservation Failed',
+        description: message + '. Please try again or call us directly.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -710,43 +832,88 @@ export default function Home() {
             <Card className="border-border/50">
               <CardContent className="p-8">
                 <h3 className="font-serif text-2xl font-bold mb-6">Make a Reservation</h3>
-                <form className="space-y-4">
+                <form className="space-y-4" onSubmit={handleReservationSubmit} noValidate>
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="text-sm font-medium mb-2 block">Name</label>
-                      <Input placeholder="Your name" className="border-border/50" />
+                      <Input
+                        placeholder="Your name"
+                        className={`border-border/50 ${formErrors.name ? 'border-red-500' : ''}`}
+                        value={formData.name}
+                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                      />
+                      {formErrors.name && (
+                        <p className="text-red-500 text-xs mt-1">{formErrors.name}</p>
+                      )}
                     </div>
                     <div>
                       <label className="text-sm font-medium mb-2 block">Phone</label>
-                      <Input placeholder="Phone number" className="border-border/50" />
+                      <Input
+                        placeholder="Phone number"
+                        className={`border-border/50 ${formErrors.phone ? 'border-red-500' : ''}`}
+                        value={formData.phone}
+                        onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                      />
+                      {formErrors.phone && (
+                        <p className="text-red-500 text-xs mt-1">{formErrors.phone}</p>
+                      )}
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="text-sm font-medium mb-2 block">Date</label>
-                      <Input type="date" className="border-border/50" />
+                      <Input
+                        type="date"
+                        className={`border-border/50 ${formErrors.date ? 'border-red-500' : ''}`}
+                        value={formData.date}
+                        onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                      />
+                      {formErrors.date && (
+                        <p className="text-red-500 text-xs mt-1">{formErrors.date}</p>
+                      )}
                     </div>
                     <div>
                       <label className="text-sm font-medium mb-2 block">Time</label>
-                      <Input type="time" className="border-border/50" />
+                      <Input
+                        type="time"
+                        className={`border-border/50 ${formErrors.time ? 'border-red-500' : ''}`}
+                        value={formData.time}
+                        onChange={(e) => setFormData({ ...formData, time: e.target.value })}
+                      />
+                      {formErrors.time && (
+                        <p className="text-red-500 text-xs mt-1">{formErrors.time}</p>
+                      )}
                     </div>
                   </div>
                   <div>
                     <label className="text-sm font-medium mb-2 block">Number of Guests</label>
-                    <Input type="number" placeholder="How many guests?" min="1" className="border-border/50" />
+                    <Input
+                      type="number"
+                      placeholder="How many guests?"
+                      min="1"
+                      className={`border-border/50 ${formErrors.guests ? 'border-red-500' : ''}`}
+                      value={formData.guests}
+                      onChange={(e) => setFormData({ ...formData, guests: e.target.value })}
+                    />
+                    {formErrors.guests && (
+                      <p className="text-red-500 text-xs mt-1">{formErrors.guests}</p>
+                    )}
                   </div>
                   <div>
                     <label className="text-sm font-medium mb-2 block">Special Requests</label>
                     <Textarea 
                       placeholder="Any special requests or dietary requirements?" 
                       className="border-border/50 min-h-[100px]"
+                      value={formData.specialRequests}
+                      onChange={(e) => setFormData({ ...formData, specialRequests: e.target.value })}
                     />
                   </div>
                   <Button 
                     type="submit" 
                     className="w-full bg-primary hover:bg-primary/90 text-secondary font-semibold py-6"
+                    disabled={isSubmitting}
                   >
-                    Reserve Table
+                    {isSubmitting ? 'Submitting...' : 'Reserve Table'}
                   </Button>
                 </form>
               </CardContent>
