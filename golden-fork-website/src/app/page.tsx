@@ -455,17 +455,17 @@ export default function Home() {
                   <div className="flex-1">
                     <div className="flex items-center gap-2 mb-1">
                       <h4 className="font-semibold text-foreground">{item.name}</h4>
-                      {item.popular && (
+                      {'popular' in item && (item as { popular?: boolean }).popular && (
                         <Badge variant="secondary" className="text-xs bg-primary/10 text-primary">
                           Popular
                         </Badge>
                       )}
-                      {item.special && (
+                      {'special' in item && (item as { special?: boolean }).special && (
                         <Badge variant="secondary" className="text-xs bg-secondary text-cream">
                           Special
                         </Badge>
                       )}
-                      {item.vegetarian && (
+                      {'vegetarian' in item && (item as { vegetarian?: boolean }).vegetarian && (
                         <Badge variant="secondary" className="text-xs bg-green-100 text-green-700">
                           Veg
                         </Badge>
